@@ -1,0 +1,12 @@
+## Interface: 20505
+## Title: LastHit
+## Notes: Announces PvP killing blows in group chat with details (spell, damage).
+## Author: Jason
+## Version: 1.0.0
+## SavedVariables: LastHitDB
+
+Config.lua
+Core.lua
+Chat.lua
+Minimap.lua
+UI.lua
