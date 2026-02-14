@@ -96,16 +96,12 @@ function LastHit.InitMinimap()
     button:RegisterForDrag("LeftButton")
     button:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
 
-    -- Icon with circular mask
+    -- Icon (offset to match visual center of the tracking border)
     local icon = button:CreateTexture(nil, "BACKGROUND")
-    icon:SetSize(20, 20)
-    icon:SetPoint("CENTER", 0, 0)
+    icon:SetSize(18, 18)
+    icon:SetPoint("CENTER", -1, 1)
     icon:SetTexture(ICON_TEXTURE)
     icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    -- Apply circular mask (works in TBC Classic 2.5.5)
-    if icon.SetMask then
-        icon:SetMask("Interface\\Minimap\\UI-Minimap-Background")
-    end
     button.icon = icon
 
     -- Border overlay — offset correction: the tracking border texture

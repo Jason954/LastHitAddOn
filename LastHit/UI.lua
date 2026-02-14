@@ -10,6 +10,7 @@ StaticPopupDialogs["LASTHIT_CONFIRM_RESET"] = {
             wipe(LastHitDB.stats)
             wipe(LastHitDB.history)
         end
+        if LastHit and LastHit.ResetStreaks then LastHit.ResetStreaks() end
         if LastHit and LastHit.Print then
             LastHit.Print("Stats et historique effac\195\169s.")
         end
@@ -44,7 +45,9 @@ local COLOR_BORDER = { 0.3, 0.3, 0.3, 0.8 }
 local ALPHA_REST = 0.4
 local ALPHA_ACTIVE = 1.0
 local FADE_DURATION = 0.15
-local KS_THRESHOLD = 0.35 -- 35% or less = kill steal
+local function GetKSThreshold()
+    return (LastHitDB and LastHitDB.ksThreshold) or 0.35
+end
 
 -- Class color lookup
 local CLASS_COLORS = RAID_CLASS_COLORS or {}
@@ -351,7 +354,7 @@ local function CreateMainFrame()
     -- Reset button
     local resetBtn = CreateFrame("Button", nil, titleBar)
     resetBtn:SetSize(22, 22)
-    resetBtn:SetPoint("RIGHT", -24, 0)
+    resetBtn:SetPoint("RIGHT", -46, 0)
     local resetText = resetBtn:CreateFontString(nil, "OVERLAY")
     resetText:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
     resetText:SetPoint("CENTER", 0, 0)
@@ -366,6 +369,27 @@ local function CreateMainFrame()
     end)
     resetBtn:SetScript("OnLeave", function()
         resetText:SetTextColor(0.6, 0.6, 0.6)
+        GameTooltip:Hide()
+    end)
+
+    -- Config gear button
+    local gearBtn = CreateFrame("Button", nil, titleBar)
+    gearBtn:SetSize(22, 22)
+    gearBtn:SetPoint("RIGHT", -24, 0)
+    local gearIcon = gearBtn:CreateTexture(nil, "ARTWORK")
+    gearIcon:SetSize(14, 14)
+    gearIcon:SetPoint("CENTER", 0, 0)
+    gearIcon:SetTexture("Interface\\Buttons\\UI-OptionsButton")
+    gearIcon:SetVertexColor(0.6, 0.6, 0.6)
+    gearBtn:SetScript("OnClick", function() LastHit.ToggleConfigPanel() end)
+    gearBtn:SetScript("OnEnter", function()
+        gearIcon:SetVertexColor(1, 0.7, 0.2)
+        GameTooltip:SetOwner(gearBtn, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine("Configuration")
+        GameTooltip:Show()
+    end)
+    gearBtn:SetScript("OnLeave", function()
+        gearIcon:SetVertexColor(0.6, 0.6, 0.6)
         GameTooltip:Hide()
     end)
 
@@ -512,13 +536,13 @@ local function CreateMainFrame()
     local hHdrBg = Tex(hHeader, "BACKGROUND", 0.15, 0.15, 0.15, 0.9)
     hHdrBg:SetAllPoints()
 
-    local cols = { { "Tueur", 0, 85 }, { "Victime", 85, 80 }, { "Sort", 165, 65 }, { "Dmg", 230, 60 }, { "%", 290, 30 } }
+    local cols = { { "Tueur", 0, 85, "LEFT" }, { "Victime", 85, 80, "LEFT" }, { "Sort", 165, 65, "LEFT" }, { "Dmg", 230, 60, "CENTER" }, { "%", 290, 30, "CENTER" } }
     for _, c in ipairs(cols) do
         local fs = hHeader:CreateFontString(nil, "OVERLAY")
         fs:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
         fs:SetPoint("LEFT", c[2], 0)
         fs:SetWidth(c[3])
-        fs:SetJustifyH("LEFT")
+        fs:SetJustifyH(c[4])
         fs:SetText(c[1])
         fs:SetTextColor(COLOR_TAB_ACTIVE[1], COLOR_TAB_ACTIVE[2], COLOR_TAB_ACTIVE[3])
     end
@@ -716,6 +740,7 @@ local function CreateMainFrame()
 
     -- Periodic hover check: child frames steal OnLeave from the parent,
     -- so we poll IsMouseOver() to detect when the cursor truly leaves.
+    -- Also checks the config panel which is positioned outside mainFrame.
     local hoverCheck = CreateFrame("Frame", nil, f)
     hoverCheck:Hide()
     local hoverElapsed = 0
@@ -723,7 +748,9 @@ local function CreateMainFrame()
         hoverElapsed = hoverElapsed + dt
         if hoverElapsed < 0.1 then return end
         hoverElapsed = 0
-        if not f:IsMouseOver() then
+        local overMain = f:IsMouseOver()
+        local overConfig = configFrame and configFrame:IsShown() and configFrame:IsMouseOver()
+        if not overMain and not overConfig then
             StartFade(ALPHA_REST)
             self:Hide()
         end
@@ -736,6 +763,11 @@ local function CreateMainFrame()
     end)
     f:HookScript("OnLeave", function()
         -- hoverCheck handles the actual fade-out via polling
+    end)
+
+    -- Hide config panel when main frame hides
+    f:HookScript("OnHide", function()
+        if configFrame then configFrame:Hide() end
     end)
 
     f:Hide()
@@ -767,7 +799,7 @@ local function PopulateClassement()
                     for _, dmg in pairs(entry.groupDmg) do
                         totalDmg = totalDmg + dmg
                     end
-                    if totalDmg > 0 and (killerDmg / totalDmg) <= KS_THRESHOLD then
+                    if totalDmg > 0 and (killerDmg / totalDmg) <= GetKSThreshold() then
                         playerKS[entry.killer] = (playerKS[entry.killer] or 0) + 1
                     end
                 end
@@ -896,7 +928,7 @@ local function PopulateHistorique()
         local c4 = GetOrCreateCol(row, 4)
         c4:SetPoint("LEFT", 230, 0)
         c4:SetWidth(60)
-        c4:SetJustifyH("RIGHT")
+        c4:SetJustifyH("CENTER")
         local dmgText = entry.damage and tostring(entry.damage) or "-"
         if entry.overkill and entry.overkill > 0 then
             dmgText = dmgText .. " (" .. tostring(entry.overkill) .. ")"
@@ -908,7 +940,7 @@ local function PopulateHistorique()
         local c5 = GetOrCreateCol(row, 5)
         c5:SetPoint("LEFT", 290, 0)
         c5:SetWidth(30)
-        c5:SetJustifyH("RIGHT")
+        c5:SetJustifyH("CENTER")
         if entry.groupDmg and entry.killer then
             local killerDmg = entry.groupDmg[entry.killer] or 0
             local totalDmg = 0
@@ -1022,7 +1054,7 @@ local function PopulateStats()
                     local pct = killerDmg / totalDmg
                     playerKills[killer] = (playerKills[killer] or 0) + 1
                     playerPctSum[killer] = (playerPctSum[killer] or 0) + pct
-                    if pct <= KS_THRESHOLD then
+                    if pct <= GetKSThreshold() then
                         playerKS[killer] = (playerKS[killer] or 0) + 1
                     end
                 end
@@ -1040,7 +1072,7 @@ local function PopulateStats()
     headerBar.fill:SetWidth(contentWidth - 2)
     headerBar.fill:SetVertexColor(COLOR_TAB_ACTIVE[1], COLOR_TAB_ACTIVE[2], COLOR_TAB_ACTIVE[3], 0.15)
     headerBar.rank:SetText("")
-    headerBar.nameText:SetText("Kill Steals (<= 35% dmg)")
+    headerBar.nameText:SetText("Kill Steals (<= " .. tostring(math.floor(GetKSThreshold() * 100 + 0.5)) .. "% dmg)")
     headerBar.nameText:SetTextColor(COLOR_TAB_ACTIVE[1], COLOR_TAB_ACTIVE[2], COLOR_TAB_ACTIVE[3])
     headerBar.nameText:SetWidth(contentWidth - 60)
     headerBar.rightText:SetText("")
@@ -1178,6 +1210,126 @@ local function PopulateStats()
         bar.subText:SetText("")
     end
 
+    -- === Section 4: Plus grande victime (groupe) ===
+    rowIndex = rowIndex + 1
+    local victimHeader = AcquireBar(content, rowIndex)
+    victimHeader.fill:SetWidth(contentWidth - 2)
+    victimHeader.fill:SetVertexColor(COLOR_TAB_ACTIVE[1], COLOR_TAB_ACTIVE[2], COLOR_TAB_ACTIVE[3], 0.15)
+    victimHeader.rank:SetText("")
+    victimHeader.nameText:SetText("Victime pr\195\169f\195\169r\195\169e (groupe)")
+    victimHeader.nameText:SetTextColor(COLOR_TAB_ACTIVE[1], COLOR_TAB_ACTIVE[2], COLOR_TAB_ACTIVE[3])
+    victimHeader.nameText:SetWidth(contentWidth - 60)
+    victimHeader.rightText:SetText("")
+    victimHeader.subText:SetText("")
+
+    -- Count kills per victim (group-wide)
+    local groupVictims = {}
+    local playerVictims = {} -- playerVictims[killer][victim] = count
+    if db.history then
+        for _, entry in ipairs(db.history) do
+            if entry.victim then
+                groupVictims[entry.victim] = (groupVictims[entry.victim] or 0) + 1
+                if entry.killer then
+                    if not playerVictims[entry.killer] then playerVictims[entry.killer] = {} end
+                    playerVictims[entry.killer][entry.victim] = (playerVictims[entry.killer][entry.victim] or 0) + 1
+                end
+            end
+        end
+    end
+
+    local gvSorted = {}
+    for victim, count in pairs(groupVictims) do
+        if count > 1 then
+            table.insert(gvSorted, { name = victim, count = count })
+        end
+    end
+    table.sort(gvSorted, function(a, b) return a.count > b.count end)
+
+    local maxGV = gvSorted[1] and gvSorted[1].count or 1
+    local showCount = math.min(#gvSorted, 5)
+    for i = 1, showCount do
+        local entry = gvSorted[i]
+        rowIndex = rowIndex + 1
+        local bar = AcquireBar(content, rowIndex)
+        local pct = entry.count / maxGV
+        bar.fill:SetWidth(math.max(2, (contentWidth - 2) * pct))
+        bar.fill:SetVertexColor(0.9, 0.3, 0.3, 0.75)
+        bar.rank:SetText(tostring(i) .. ".")
+        bar.rank:SetTextColor(0.5, 0.5, 0.5)
+        bar.nameText:SetText(entry.name)
+        bar.nameText:SetTextColor(1, 1, 1)
+        bar.nameText:SetWidth(contentWidth - 140)
+        bar.rightText:SetText(tostring(entry.count) .. "x")
+        bar.rightText:SetTextColor(0.9, 0.3, 0.3)
+        bar.subText:SetText("")
+    end
+
+    if #gvSorted == 0 then
+        rowIndex = rowIndex + 1
+        local bar = AcquireBar(content, rowIndex)
+        bar.fill:SetWidth(1)
+        bar.fill:SetVertexColor(0, 0, 0, 0)
+        bar.rank:SetText("")
+        bar.nameText:SetText("Aucune victime")
+        bar.nameText:SetTextColor(0.4, 0.4, 0.4)
+        bar.rightText:SetText("")
+        bar.subText:SetText("")
+    end
+
+    -- === Section 5: Victime préférée (par joueur) ===
+    rowIndex = rowIndex + 1
+    local pvHeader = AcquireBar(content, rowIndex)
+    pvHeader.fill:SetWidth(contentWidth - 2)
+    pvHeader.fill:SetVertexColor(COLOR_TAB_ACTIVE[1], COLOR_TAB_ACTIVE[2], COLOR_TAB_ACTIVE[3], 0.15)
+    pvHeader.rank:SetText("")
+    pvHeader.nameText:SetText("Victime pr\195\169f\195\169r\195\169e (individuel)")
+    pvHeader.nameText:SetTextColor(COLOR_TAB_ACTIVE[1], COLOR_TAB_ACTIVE[2], COLOR_TAB_ACTIVE[3])
+    pvHeader.nameText:SetWidth(contentWidth - 60)
+    pvHeader.rightText:SetText("")
+    pvHeader.subText:SetText("")
+
+    local pvSorted = {}
+    for killer, victims in pairs(playerVictims) do
+        local topVictim, topCount = nil, 0
+        for victim, count in pairs(victims) do
+            if count > topCount then
+                topVictim = victim
+                topCount = count
+            end
+        end
+        if topVictim and topCount > 1 then
+            table.insert(pvSorted, { killer = killer, victim = topVictim, count = topCount })
+        end
+    end
+    table.sort(pvSorted, function(a, b) return a.count > b.count end)
+
+    for _, entry in ipairs(pvSorted) do
+        rowIndex = rowIndex + 1
+        local bar = AcquireBar(content, rowIndex)
+        local r, g, b = GetClassColor(entry.killer)
+        bar.fill:SetWidth(1)
+        bar.fill:SetVertexColor(0, 0, 0, 0)
+        bar.rank:SetText("")
+        bar.nameText:SetText(entry.killer)
+        bar.nameText:SetTextColor(r, g, b)
+        bar.nameText:SetWidth(contentWidth - 140)
+        bar.rightText:SetText(entry.victim .. " (" .. entry.count .. "x)")
+        bar.rightText:SetTextColor(0.9, 0.3, 0.3)
+        bar.subText:SetText("")
+    end
+
+    if #pvSorted == 0 then
+        rowIndex = rowIndex + 1
+        local bar = AcquireBar(content, rowIndex)
+        bar.fill:SetWidth(1)
+        bar.fill:SetVertexColor(0, 0, 0, 0)
+        bar.rank:SetText("")
+        bar.nameText:SetText("Aucune donn\195\169e")
+        bar.nameText:SetTextColor(0.4, 0.4, 0.4)
+        bar.rightText:SetText("")
+        bar.subText:SetText("")
+    end
+
     content:SetSize(contentWidth, math.max(1, rowIndex * (BAR_HEIGHT + BAR_SPACING)))
 end
 
@@ -1230,7 +1382,7 @@ end
 ---------------------------------------------------------------------------
 -- Update status dot
 ---------------------------------------------------------------------------
-local function UpdateStatusDot()
+function LastHit.UpdateStatusDot()
     if not mainFrame or not mainFrame.statusDot then return end
     if LastHitDB and LastHitDB.enabled then
         mainFrame.statusDot:SetVertexColor(0.2, 1, 0.2, 1)
@@ -1238,6 +1390,7 @@ local function UpdateStatusDot()
         mainFrame.statusDot:SetVertexColor(1, 0.2, 0.2, 1)
     end
 end
+local UpdateStatusDot = LastHit.UpdateStatusDot
 
 ---------------------------------------------------------------------------
 -- Public API
@@ -1296,5 +1449,423 @@ function LastHit.ToggleUI()
         LastHit.HideUI()
     else
         LastHit.ShowUI()
+    end
+end
+
+---------------------------------------------------------------------------
+-- Config Panel (popup attached to main frame)
+---------------------------------------------------------------------------
+local configFrame
+local pendingConfig = {}
+
+-- Streak tier labels for the timer sliders
+local STREAK_TIER_LABELS = {
+    "Double Kill", "Triple Kill", "Killing Spree", "Dominating",
+    "Rampage", "Monster Kill", "Holy Shit",
+}
+
+local function CopyConfig()
+    local db = LastHitDB or {}
+    pendingConfig = {
+        soundEnabled = db.soundEnabled ~= false,
+        soundPrecision = db.soundPrecision ~= false,
+        soundStreak = db.soundStreak ~= false,
+        visualPrecision = db.visualPrecision ~= false,
+        visualStreak = db.visualStreak ~= false,
+        precisionThreshold = db.precisionThreshold or 10,
+        ksThreshold = db.ksThreshold or 0.35,
+        streakTimers = {},
+    }
+    local timers = db.streakTimers or { 0, 30, 40, 50, 60, 70, 80, 90 }
+    for i = 1, 8 do
+        pendingConfig.streakTimers[i] = timers[i] or 0
+    end
+end
+
+local function ApplyConfig()
+    local db = LastHitDB
+    if not db then return end
+    db.soundEnabled = pendingConfig.soundEnabled
+    db.soundPrecision = pendingConfig.soundPrecision
+    db.soundStreak = pendingConfig.soundStreak
+    db.visualPrecision = pendingConfig.visualPrecision
+    db.visualStreak = pendingConfig.visualStreak
+    db.precisionThreshold = pendingConfig.precisionThreshold
+    db.ksThreshold = pendingConfig.ksThreshold
+    for i = 1, 8 do
+        db.streakTimers[i] = pendingConfig.streakTimers[i]
+    end
+
+    if LastHit.IsGroupLeader() and LastHit.BroadcastConfig then
+        LastHit.BroadcastConfig()
+        LastHit.Print("Config sauvegard\195\169e et synchronis\195\169e au groupe.")
+    else
+        LastHit.Print("Config sauvegard\195\169e (locale).")
+    end
+end
+
+-- Helper: create a section header
+local function CreateSectionHeader(parent, text, yOffset)
+    local header = parent:CreateFontString(nil, "OVERLAY")
+    header:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+    header:SetPoint("TOPLEFT", 8, yOffset)
+    header:SetPoint("TOPRIGHT", -8, yOffset)
+    header:SetJustifyH("LEFT")
+    header:SetText(text)
+    header:SetTextColor(COLOR_TAB_ACTIVE[1], COLOR_TAB_ACTIVE[2], COLOR_TAB_ACTIVE[3])
+
+    local line = Tex(parent, "ARTWORK", COLOR_TAB_ACTIVE[1], COLOR_TAB_ACTIVE[2], COLOR_TAB_ACTIVE[3], 0.3)
+    line:SetHeight(1)
+    line:SetPoint("TOPLEFT", 8, yOffset - 13)
+    line:SetPoint("TOPRIGHT", -8, yOffset - 13)
+
+    return yOffset - 18
+end
+
+-- Helper: create a checkbox
+local function CreateConfigCheckbox(parent, label, yOffset, key, dependsOn)
+    local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+    cb:SetSize(20, 20)
+    cb:SetPoint("TOPLEFT", 10, yOffset)
+    cb:SetChecked(pendingConfig[key])
+    cb.configKey = key
+
+    local text = cb:CreateFontString(nil, "OVERLAY")
+    text:SetFont(STANDARD_TEXT_FONT, 10, "")
+    text:SetPoint("LEFT", cb, "RIGHT", 2, 0)
+    text:SetText(label)
+    text:SetTextColor(0.9, 0.9, 0.9)
+    cb.label = text
+
+    cb:SetScript("OnClick", function(self)
+        pendingConfig[key] = self:GetChecked() and true or false
+    end)
+
+    cb.dependsOn = dependsOn
+    return cb, yOffset - 22
+end
+
+-- Helper: create a slider with label above
+local function CreateConfigSlider(parent, label, yOffset, minVal, maxVal, step, currentVal, formatFunc)
+    -- Label above slider
+    local valueLabel = parent:CreateFontString(nil, "OVERLAY")
+    valueLabel:SetFont(STANDARD_TEXT_FONT, 10, "")
+    valueLabel:SetPoint("TOPLEFT", 16, yOffset)
+    valueLabel:SetTextColor(0.9, 0.9, 0.9)
+    valueLabel:SetText(formatFunc(currentVal))
+
+    local sliderName = "LastHitConfigSlider" .. tostring(math.random(100000))
+    local slider = CreateFrame("Slider", sliderName, parent, "OptionsSliderTemplate")
+    slider:SetSize(180, 16)
+    slider:SetPoint("TOPLEFT", 16, yOffset - 14)
+    slider:SetMinMaxValues(minVal, maxVal)
+    slider:SetValueStep(step)
+    slider:SetObeyStepOnDrag(true)
+    slider:SetValue(currentVal)
+    slider.valueLabel = valueLabel
+
+    -- Hide the default template texts (clear text and shrink to avoid phantom spacing)
+    local low = _G[sliderName .. "Low"]
+    local high = _G[sliderName .. "High"]
+    local text = _G[sliderName .. "Text"]
+    if low then low:SetText(""); low:Hide() end
+    if high then high:SetText(""); high:Hide() end
+    if text then text:SetText(""); text:Hide() end
+
+    slider:SetScript("OnValueChanged", function(self, value)
+        value = math.floor(value / step + 0.5) * step
+        valueLabel:SetText(formatFunc(value))
+    end)
+
+    return slider, yOffset - 36
+end
+
+local function UpdateCheckboxStates()
+    if not configFrame or not configFrame.checkboxes then return end
+    local masterOn = pendingConfig.soundEnabled
+    for _, cb in ipairs(configFrame.checkboxes) do
+        if cb.dependsOn == "soundEnabled" then
+            if masterOn then
+                cb:Enable()
+                cb.label:SetTextColor(0.9, 0.9, 0.9)
+            else
+                cb:Disable()
+                cb.label:SetTextColor(0.4, 0.4, 0.4)
+            end
+        end
+    end
+end
+
+local function CreateConfigPanel()
+    if configFrame then return configFrame end
+    if not mainFrame then return nil end
+
+    CopyConfig()
+
+    local f = CreateFrame("Frame", "LastHitConfigFrame", UIParent)
+    f:SetWidth(230)
+    f:SetPoint("TOPLEFT", mainFrame, "TOPRIGHT", 2, 0)
+    f:SetPoint("BOTTOMLEFT", mainFrame, "BOTTOMRIGHT", 2, 0)
+    f:SetFrameStrata(mainFrame:GetFrameStrata())
+    f:SetFrameLevel(mainFrame:GetFrameLevel())
+    f:EnableMouse(true)
+    f:SetClampedToScreen(true)
+
+    -- Background
+    local bg = Tex(f, "BACKGROUND", COLOR_BG[1], COLOR_BG[2], COLOR_BG[3], COLOR_BG[4])
+    bg:SetAllPoints()
+    AddBorder(f, 1)
+
+    -- Keep mainFrame at full opacity while hovering over config panel
+    f:SetScript("OnEnter", function()
+        if mainFrame then mainFrame:SetAlpha(ALPHA_ACTIVE) end
+    end)
+
+    -- Title bar
+    local titleBar = CreateFrame("Frame", nil, f)
+    titleBar:SetHeight(22)
+    titleBar:SetPoint("TOPLEFT", 1, -1)
+    titleBar:SetPoint("TOPRIGHT", -1, -1)
+    local titleBg = Tex(titleBar, "BACKGROUND", COLOR_TITLE_BG[1], COLOR_TITLE_BG[2], COLOR_TITLE_BG[3], COLOR_TITLE_BG[4])
+    titleBg:SetAllPoints()
+
+    local titleText = titleBar:CreateFontString(nil, "OVERLAY")
+    titleText:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
+    titleText:SetPoint("LEFT", 8, 0)
+    titleText:SetText("Configuration")
+    titleText:SetTextColor(COLOR_TAB_ACTIVE[1], COLOR_TAB_ACTIVE[2], COLOR_TAB_ACTIVE[3])
+
+    -- Close button
+    local closeBtn = CreateFrame("Button", nil, titleBar)
+    closeBtn:SetSize(22, 22)
+    closeBtn:SetPoint("RIGHT", -1, 0)
+    local closeText = closeBtn:CreateFontString(nil, "OVERLAY")
+    closeText:SetFont(STANDARD_TEXT_FONT, 14, "OUTLINE")
+    closeText:SetPoint("CENTER", 0, 0)
+    closeText:SetText("x")
+    closeText:SetTextColor(0.6, 0.6, 0.6)
+    closeBtn:SetScript("OnClick", function() f:Hide() end)
+    closeBtn:SetScript("OnEnter", function() closeText:SetTextColor(1, 0.3, 0.3) end)
+    closeBtn:SetScript("OnLeave", function() closeText:SetTextColor(0.6, 0.6, 0.6) end)
+
+    -- Scroll frame for content
+    local scrollFrame = CreateFrame("ScrollFrame", "LastHitConfigScroll", f, "UIPanelScrollFrameTemplate")
+    scrollFrame:SetPoint("TOPLEFT", 1, -24)
+    scrollFrame:SetPoint("BOTTOMRIGHT", -22, 30)
+
+    local content = CreateFrame("Frame", nil, scrollFrame)
+    content:SetWidth(206)
+    content:SetHeight(600)
+    scrollFrame:SetScrollChild(content)
+
+    f.checkboxes = {}
+    local y = -4
+
+    -- === Section: Sons ===
+    y = CreateSectionHeader(content, "Sons", y)
+
+    local cbSoundEnabled, ny = CreateConfigCheckbox(content, "Sons activ\195\169s", y, "soundEnabled")
+    y = ny
+    local origOnClick = cbSoundEnabled:GetScript("OnClick")
+    cbSoundEnabled:SetScript("OnClick", function(self)
+        origOnClick(self)
+        UpdateCheckboxStates()
+    end)
+
+    local cbSoundPrecision
+    cbSoundPrecision, y = CreateConfigCheckbox(content, "Precision kills", y, "soundPrecision", "soundEnabled")
+
+    -- Test button for precision sounds
+    local testPrecBtn = CreateFrame("Button", nil, content)
+    testPrecBtn:SetSize(40, 16)
+    testPrecBtn:SetPoint("LEFT", cbSoundPrecision, "LEFT", 150, 0)
+    local testPrecBg = Tex(testPrecBtn, "BACKGROUND", 0.25, 0.25, 0.25, 0.8)
+    testPrecBg:SetAllPoints()
+    local testPrecLabel = testPrecBtn:CreateFontString(nil, "OVERLAY")
+    testPrecLabel:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+    testPrecLabel:SetPoint("CENTER", 0, 0)
+    testPrecLabel:SetText("Test")
+    testPrecLabel:SetTextColor(0.7, 0.7, 0.7)
+    testPrecBtn:SetScript("OnClick", function()
+        if LastHit.PlayPrecisionSound then
+            LastHit.PlayPrecisionSound(3)
+            if C_Timer and C_Timer.After then
+                C_Timer.After(2, function()
+                    LastHit.PlayPrecisionSound(0)
+                end)
+            end
+        end
+    end)
+    testPrecBtn:SetScript("OnEnter", function() testPrecBg:SetVertexColor(0.35, 0.35, 0.35, 0.9) end)
+    testPrecBtn:SetScript("OnLeave", function() testPrecBg:SetVertexColor(0.25, 0.25, 0.25, 0.8) end)
+
+    local cbSoundStreak
+    cbSoundStreak, y = CreateConfigCheckbox(content, "Streaks", y, "soundStreak", "soundEnabled")
+
+    -- Test button for streak sounds
+    local testStreakBtn = CreateFrame("Button", nil, content)
+    testStreakBtn:SetSize(40, 16)
+    testStreakBtn:SetPoint("LEFT", cbSoundStreak, "LEFT", 150, 0)
+    local testStreakBg = Tex(testStreakBtn, "BACKGROUND", 0.25, 0.25, 0.25, 0.8)
+    testStreakBg:SetAllPoints()
+    local testStreakLabel = testStreakBtn:CreateFontString(nil, "OVERLAY")
+    testStreakLabel:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+    testStreakLabel:SetPoint("CENTER", 0, 0)
+    testStreakLabel:SetText("Test")
+    testStreakLabel:SetTextColor(0.7, 0.7, 0.7)
+    testStreakBtn:SetScript("OnClick", function()
+        if LastHit.TestStreakSounds then
+            LastHit.TestStreakSounds()
+        end
+    end)
+    testStreakBtn:SetScript("OnEnter", function() testStreakBg:SetVertexColor(0.35, 0.35, 0.35, 0.9) end)
+    testStreakBtn:SetScript("OnLeave", function() testStreakBg:SetVertexColor(0.25, 0.25, 0.25, 0.8) end)
+
+    table.insert(f.checkboxes, cbSoundEnabled)
+    table.insert(f.checkboxes, cbSoundPrecision)
+    table.insert(f.checkboxes, cbSoundStreak)
+
+    -- === Section: Visuels ===
+    y = y - 10
+    y = CreateSectionHeader(content, "Visuels", y)
+
+    local cbVisualPrecision
+    cbVisualPrecision, y = CreateConfigCheckbox(content, "Alertes precision", y, "visualPrecision")
+    local cbVisualStreak
+    cbVisualStreak, y = CreateConfigCheckbox(content, "Alertes streaks", y, "visualStreak")
+    table.insert(f.checkboxes, cbVisualPrecision)
+    table.insert(f.checkboxes, cbVisualStreak)
+
+    -- === Section: Seuils ===
+    y = y - 10
+    y = CreateSectionHeader(content, "Seuils", y)
+
+    local sliderPrecision
+    sliderPrecision, y = CreateConfigSlider(content, "Precision kill", y, 1, 50, 1,
+        pendingConfig.precisionThreshold,
+        function(v) return "Overkill max: " .. tostring(math.floor(v)) end)
+    f.sliderPrecision = sliderPrecision
+
+    local sliderKS
+    sliderKS, y = CreateConfigSlider(content, "Kill Steal %", y, 10, 100, 5,
+        math.floor(pendingConfig.ksThreshold * 100 + 0.5),
+        function(v) return "KS seuil: " .. tostring(math.floor(v)) .. "%" end)
+    f.sliderKS = sliderKS
+
+    -- === Section: Streak Timers ===
+    y = y - 10
+    y = CreateSectionHeader(content, "Streak Timers", y)
+
+    f.streakSliders = {}
+    for i = 1, 7 do
+        local timerIndex = i + 1 -- index 2-8 in streakTimers (index 1 is first blood = 0)
+        local timerVal = pendingConfig.streakTimers[timerIndex] or (20 + i * 10)
+        local tierLabel = STREAK_TIER_LABELS[i]
+        local slider
+        slider, y = CreateConfigSlider(content, tierLabel, y, 10, 120, 5, timerVal,
+            function(v) return tierLabel .. ": " .. tostring(math.floor(v)) .. "s" end)
+        f.streakSliders[i] = slider
+    end
+
+    -- Set content height
+    content:SetHeight(math.abs(y) + 10)
+
+    -- === Apply button ===
+    local applyBtn = CreateFrame("Button", nil, f)
+    applyBtn:SetSize(206, 22)
+    applyBtn:SetPoint("BOTTOMLEFT", 1, 4)
+    applyBtn:SetPoint("BOTTOMRIGHT", -22, 4)
+    local applyBg = Tex(applyBtn, "BACKGROUND", 0.2, 0.5, 0.2, 0.8)
+    applyBg:SetAllPoints()
+    local applyLabel = applyBtn:CreateFontString(nil, "OVERLAY")
+    applyLabel:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
+    applyLabel:SetPoint("CENTER", 0, 0)
+    applyLabel:SetText("Appliquer")
+    applyLabel:SetTextColor(1, 1, 1)
+    applyBtn:SetScript("OnClick", function()
+        -- Read values from sliders back into pendingConfig
+        pendingConfig.precisionThreshold = math.floor(sliderPrecision:GetValue() + 0.5)
+        pendingConfig.ksThreshold = math.floor(sliderKS:GetValue() + 0.5) / 100
+        for i = 1, 7 do
+            local timerIndex = i + 1
+            pendingConfig.streakTimers[timerIndex] = math.floor(f.streakSliders[i]:GetValue() + 0.5)
+        end
+        ApplyConfig()
+    end)
+    applyBtn:SetScript("OnEnter", function() applyBg:SetVertexColor(0.3, 0.6, 0.3, 0.9) end)
+    applyBtn:SetScript("OnLeave", function() applyBg:SetVertexColor(0.2, 0.5, 0.2, 0.8) end)
+
+    UpdateCheckboxStates()
+
+    f:Hide()
+    configFrame = f
+    return f
+end
+
+function LastHit.ToggleConfigPanel()
+    if not mainFrame then
+        LastHit.ShowUI()
+    end
+    if not configFrame then
+        CreateConfigPanel()
+    end
+    if configFrame:IsShown() then
+        configFrame:Hide()
+    else
+        CopyConfig()
+        -- Refresh checkbox states
+        if configFrame.checkboxes then
+            for _, cb in ipairs(configFrame.checkboxes) do
+                if cb.configKey and pendingConfig[cb.configKey] ~= nil then
+                    cb:SetChecked(pendingConfig[cb.configKey])
+                end
+            end
+        end
+        -- Refresh sliders
+        if configFrame.sliderPrecision then
+            configFrame.sliderPrecision:SetValue(pendingConfig.precisionThreshold)
+        end
+        if configFrame.sliderKS then
+            configFrame.sliderKS:SetValue(math.floor(pendingConfig.ksThreshold * 100 + 0.5))
+        end
+        if configFrame.streakSliders then
+            for i = 1, 7 do
+                local timerIndex = i + 1
+                if configFrame.streakSliders[i] then
+                    configFrame.streakSliders[i]:SetValue(pendingConfig.streakTimers[timerIndex] or 30)
+                end
+            end
+        end
+        UpdateCheckboxStates()
+        configFrame:Show()
+    end
+end
+
+-- Called from Chat.lua when remote config is received
+function LastHit.RefreshConfigPanel()
+    if configFrame and configFrame:IsShown() then
+        CopyConfig()
+        if configFrame.checkboxes then
+            for _, cb in ipairs(configFrame.checkboxes) do
+                if cb.configKey and pendingConfig[cb.configKey] ~= nil then
+                    cb:SetChecked(pendingConfig[cb.configKey])
+                end
+            end
+        end
+        if configFrame.sliderPrecision then
+            configFrame.sliderPrecision:SetValue(pendingConfig.precisionThreshold)
+        end
+        if configFrame.sliderKS then
+            configFrame.sliderKS:SetValue(math.floor(pendingConfig.ksThreshold * 100 + 0.5))
+        end
+        if configFrame.streakSliders then
+            for i = 1, 7 do
+                local timerIndex = i + 1
+                if configFrame.streakSliders[i] then
+                    configFrame.streakSliders[i]:SetValue(pendingConfig.streakTimers[timerIndex] or 30)
+                end
+            end
+        end
+        UpdateCheckboxStates()
     end
 end

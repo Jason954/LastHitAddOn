@@ -8,5 +8,6 @@
 Config.lua
 Core.lua
 Chat.lua
+Streaks.lua
 Minimap.lua
 UI.lua

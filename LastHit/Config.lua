@@ -16,6 +16,23 @@ local defaults = {
     stats = {},
     history = {},
     historyMax = 200,
+    streakVisual = true,
+
+    -- Sounds
+    soundEnabled = true,
+    soundPrecision = true,
+    soundStreak = true,
+
+    -- Visuals (split from streakVisual)
+    visualPrecision = true,
+    visualStreak = true,
+
+    -- Thresholds
+    precisionThreshold = 10,
+    ksThreshold = 0.35,
+
+    -- Streak timers (indexed by kills count, index 1 = first blood has no timer)
+    streakTimers = { 0, 30, 40, 50, 60, 70, 80, 90 },
 }
 
 -- Deep merge: copies missing keys from src into dst
@@ -153,17 +170,21 @@ end
 SLASH_LASTHIT1 = "/lasthit"
 SLASH_LASTHIT2 = "/lh"
 SlashCmdList["LASTHIT"] = function(msg)
-    local cmd = strtrim(msg):lower()
+    local cmd, args = strsplit(" ", strtrim(msg), 2)
+    cmd = (cmd or ""):lower()
+    args = args and strtrim(args) or ""
 
     if cmd == "on" then
         LastHitDB.enabled = true
         LastHit.Print("Enabled.")
         if LastHit.UpdateMinimapIcon then LastHit.UpdateMinimapIcon() end
+        if LastHit.UpdateStatusDot then LastHit.UpdateStatusDot() end
 
     elseif cmd == "off" then
         LastHitDB.enabled = false
         LastHit.Print("Disabled.")
         if LastHit.UpdateMinimapIcon then LastHit.UpdateMinimapIcon() end
+        if LastHit.UpdateStatusDot then LastHit.UpdateStatusDot() end
 
     elseif cmd == "" or cmd == "toggle" then
         LastHitDB.enabled = not LastHitDB.enabled
@@ -173,11 +194,13 @@ SlashCmdList["LASTHIT"] = function(msg)
             LastHit.Print("Disabled.")
         end
         if LastHit.UpdateMinimapIcon then LastHit.UpdateMinimapIcon() end
+        if LastHit.UpdateStatusDot then LastHit.UpdateStatusDot() end
 
     elseif cmd == "reset" then
         wipe(LastHitDB.stats)
         wipe(LastHitDB.history)
         wipe(LastHit.debugLog)
+        if LastHit.ResetStreaks then LastHit.ResetStreaks() end
         LastHit.Print("Stats, history and debug log cleared.")
         if LastHit.RefreshUI then LastHit.RefreshUI() end
 
@@ -223,6 +246,31 @@ SlashCmdList["LASTHIT"] = function(msg)
             end)
         end
 
+    elseif cmd == "teststreak" then
+        if args and args ~= "" then
+            if LastHit.TestStreakSound then
+                LastHit.TestStreakSound(args)
+            end
+        else
+            if LastHit.TestStreakSounds then
+                LastHit.TestStreakSounds()
+            else
+                LastHit.Print("|cffff0000Streaks.lua not loaded|r")
+            end
+        end
+
+    elseif cmd == "visual" then
+        LastHitDB.streakVisual = not LastHitDB.streakVisual
+        if LastHitDB.streakVisual then
+            LastHit.Print("Notifications visuelles de streaks : ON")
+        else
+            LastHit.Print("Notifications visuelles de streaks : OFF")
+        end
+
+    elseif cmd == "config" then
+        if LastHit.ShowUI then LastHit.ShowUI() end
+        if LastHit.ToggleConfigPanel then LastHit.ToggleConfigPanel() end
+
     elseif cmd == "status" then
         LastHit.Print("=== Status ===")
         LastHit.Print("  Enabled: " .. tostring(LastHitDB.enabled))
@@ -250,6 +298,10 @@ SlashCmdList["LASTHIT"] = function(msg)
         LastHit.Print("  /lh debug - Toggle debug mode")
         LastHit.Print("  /lh test - Simulate a test kill")
         LastHit.Print("  /lh testsound - Test precision kill sounds")
+        LastHit.Print("  /lh teststreak - Test all streak sounds")
+        LastHit.Print("  /lh teststreak <name> - Test one sound (ex: double_kill)")
+        LastHit.Print("  /lh visual - Toggle visual streak alerts")
+        LastHit.Print("  /lh config - Open configuration panel")
         LastHit.Print("  /lh status - Show diagnostic info")
         LastHit.Print("  /lh help - Show this help")
     else

@@ -77,15 +77,34 @@ end
 -- Uses PlaySound with numeric IDs (PlaySoundFile paths don't work in TBC Classic)
 -- Sound IDs: 8455 = LevelUp, 8554 = RaidWarning, 8459 = MapPing,
 --            888 = igQuestLogAbandonQuest, 7037 = achievement sound
-function LastHit.PlayPrecisionSound(overkill)
+function LastHit.PlayPrecisionSound(overkill, killerName)
+    local db = LastHitDB
+    local threshold = (db and db.precisionThreshold) or 10
+    local soundOn = (not db) or (db.soundEnabled ~= false and db.soundPrecision ~= false)
+    local visualOn = (not db) or (db.visualPrecision ~= false)
+
     if overkill and overkill == 0 then
         -- Perfect kill: level up fanfare
         DLog("PERFECT KILL! overkill=0")
-        PlaySound(8455, "Master")
-    elseif overkill and overkill > 0 and overkill < 10 then
+        if soundOn then
+            PlaySound(8455, "Master")
+        end
+        if visualOn and RaidNotice_AddMessage then
+            local text = "PERFECT KILL"
+            if killerName then text = text .. " - " .. killerName end
+            RaidNotice_AddMessage(RaidWarningFrame, text, { r = 1, g = 0.84, b = 0 })
+        end
+    elseif overkill and overkill > 0 and overkill < threshold then
         -- Precise kill: map ping / positive chime
         DLog("PRECISE KILL! overkill=" .. tostring(overkill))
-        PlaySound(8459, "Master")
+        if soundOn then
+            PlaySound(8459, "Master")
+        end
+        if visualOn and RaidNotice_AddMessage then
+            local text = "PRECISE KILL (+" .. tostring(overkill) .. ")"
+            if killerName then text = text .. " - " .. killerName end
+            RaidNotice_AddMessage(RaidWarningFrame, text, { r = 0.5, g = 1, b = 0.5 })
+        end
     end
 end
 
@@ -120,8 +139,13 @@ local function OnKillingBlow(killerName, destGUID, destName, spellName, damage, 
 
     RecordKill(killerName, destName, spellName, damage, overkill, groupDmg)
 
-    -- Precision kill sounds
-    LastHit.PlayPrecisionSound(overkill)
+    -- Precision kill sounds + visual
+    LastHit.PlayPrecisionSound(overkill, killerName)
+
+    -- Kill streak tracking
+    if LastHit.OnStreakKill then
+        LastHit.OnStreakKill(killerName)
+    end
 
     -- Broadcast kill data to group for distant sync
     if LastHit.BroadcastKillData then
@@ -152,8 +176,13 @@ function LastHit.OnRemoteKill(destGUID, killerName, destName, spellName, damage,
 
     RecordKill(killerName, destName, spellName, damage, overkill, nil)
 
-    -- Precision kill sounds for remote kills too
-    LastHit.PlayPrecisionSound(overkill)
+    -- Precision kill sounds + visual for remote kills too
+    LastHit.PlayPrecisionSound(overkill, killerName)
+
+    -- Kill streak tracking for remote kills
+    if LastHit.OnStreakKill then
+        LastHit.OnStreakKill(killerName)
+    end
 
     if LastHit.RefreshUI then
         LastHit.RefreshUI()
@@ -297,11 +326,16 @@ local cleuFrame = CreateFrame("Frame")
 
 local ok1 = pcall(function() cleuFrame:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED") end)
 LastHit.cleuUnfilteredRegistered = ok1
-DLog("Core.lua: RegisterEvent COMBAT_LOG_EVENT_UNFILTERED = " .. tostring(ok1))
-
-local ok2 = pcall(function() cleuFrame:RegisterEvent("COMBAT_LOG_EVENT") end)
-LastHit.cleuLegacyRegistered = ok2
-DLog("Core.lua: RegisterEvent COMBAT_LOG_EVENT = " .. tostring(ok2))
+if ok1 then
+    LastHit.cleuLegacyRegistered = false
+    DLog("Core.lua: RegisterEvent COMBAT_LOG_EVENT_UNFILTERED = true")
+    DLog("Core.lua: using COMBAT_LOG_EVENT_UNFILTERED (legacy event disabled)")
+else
+    local ok2 = pcall(function() cleuFrame:RegisterEvent("COMBAT_LOG_EVENT") end)
+    LastHit.cleuLegacyRegistered = ok2
+    DLog("Core.lua: RegisterEvent COMBAT_LOG_EVENT_UNFILTERED = false")
+    DLog("Core.lua: RegisterEvent COMBAT_LOG_EVENT = " .. tostring(ok2))
+end
 
 pcall(function() cleuFrame:RegisterEvent("PARTY_KILL") end)
 
