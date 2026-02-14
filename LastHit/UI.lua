@@ -44,6 +44,7 @@ local COLOR_BORDER = { 0.3, 0.3, 0.3, 0.8 }
 local ALPHA_REST = 0.4
 local ALPHA_ACTIVE = 1.0
 local FADE_DURATION = 0.15
+local KS_THRESHOLD = 0.35 -- 35% or less = kill steal
 
 -- Class color lookup
 local CLASS_COLORS = RAID_CLASS_COLORS or {}
@@ -397,18 +398,27 @@ local function CreateMainFrame()
     sep:SetPoint("TOPRIGHT", tabBar, "BOTTOMRIGHT", 0, 0)
 
     -- Tab buttons
-    local tabClassement = CreateTabButton(f, "Classement", 5)
+    local tabClassement = CreateTabButton(f, "Kills", 5)
+    tabClassement:SetSize(75, HEADER_HEIGHT)
     tabClassement:SetPoint("TOPLEFT", tabBar, "TOPLEFT", 5, 0)
     tabClassement:SetPoint("BOTTOM", tabBar, "BOTTOM", 0, 0)
     f.tabClassement = tabClassement
 
-    local tabHistorique = CreateTabButton(f, "Historique", 110)
-    tabHistorique:SetPoint("TOPLEFT", tabBar, "TOPLEFT", 110, 0)
+    local tabHistorique = CreateTabButton(f, "Historique", 80)
+    tabHistorique:SetSize(80, HEADER_HEIGHT)
+    tabHistorique:SetPoint("TOPLEFT", tabBar, "TOPLEFT", 80, 0)
     tabHistorique:SetPoint("BOTTOM", tabBar, "BOTTOM", 0, 0)
     f.tabHistorique = tabHistorique
 
-    local tabDebug = CreateTabButton(f, "Debug", 215)
-    tabDebug:SetPoint("TOPLEFT", tabBar, "TOPLEFT", 215, 0)
+    local tabStats = CreateTabButton(f, "Stats", 160)
+    tabStats:SetSize(65, HEADER_HEIGHT)
+    tabStats:SetPoint("TOPLEFT", tabBar, "TOPLEFT", 160, 0)
+    tabStats:SetPoint("BOTTOM", tabBar, "BOTTOM", 0, 0)
+    f.tabStats = tabStats
+
+    local tabDebug = CreateTabButton(f, "Debug", 225)
+    tabDebug:SetSize(65, HEADER_HEIGHT)
+    tabDebug:SetPoint("TOPLEFT", tabBar, "TOPLEFT", 225, 0)
     tabDebug:SetPoint("BOTTOM", tabBar, "BOTTOM", 0, 0)
     f.tabDebug = tabDebug
 
@@ -424,8 +434,57 @@ local function CreateMainFrame()
     classementPanel:SetClipsChildren(true)
     f.classementPanel = classementPanel
 
+    -- Toggle header: Kills / KS
+    local cHeader = CreateFrame("Frame", nil, classementPanel)
+    cHeader:SetHeight(18)
+    cHeader:SetPoint("TOPLEFT", 2, -1)
+    cHeader:SetPoint("TOPRIGHT", -22, -1)
+    local cHdrBg = Tex(cHeader, "BACKGROUND", 0.15, 0.15, 0.15, 0.9)
+    cHdrBg:SetAllPoints()
+
+    local classementMode = "kills" -- "kills" or "ks"
+    f.classementMode = classementMode
+
+    local btnKills = CreateFrame("Button", nil, cHeader)
+    btnKills:SetSize(50, 16)
+    btnKills:SetPoint("LEFT", 4, 0)
+    local btnKillsLabel = btnKills:CreateFontString(nil, "OVERLAY")
+    btnKillsLabel:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+    btnKillsLabel:SetPoint("CENTER", 0, 0)
+    btnKillsLabel:SetText("Kills")
+
+    local btnKS = CreateFrame("Button", nil, cHeader)
+    btnKS:SetSize(50, 16)
+    btnKS:SetPoint("LEFT", btnKills, "RIGHT", 4, 0)
+    local btnKSLabel = btnKS:CreateFontString(nil, "OVERLAY")
+    btnKSLabel:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+    btnKSLabel:SetPoint("CENTER", 0, 0)
+    btnKSLabel:SetText("KS")
+
+    local function UpdateClassementToggle()
+        if f.classementMode == "kills" then
+            btnKillsLabel:SetTextColor(COLOR_TAB_ACTIVE[1], COLOR_TAB_ACTIVE[2], COLOR_TAB_ACTIVE[3])
+            btnKSLabel:SetTextColor(COLOR_TAB_INACTIVE[1], COLOR_TAB_INACTIVE[2], COLOR_TAB_INACTIVE[3])
+        else
+            btnKillsLabel:SetTextColor(COLOR_TAB_INACTIVE[1], COLOR_TAB_INACTIVE[2], COLOR_TAB_INACTIVE[3])
+            btnKSLabel:SetTextColor(COLOR_TAB_ACTIVE[1], COLOR_TAB_ACTIVE[2], COLOR_TAB_ACTIVE[3])
+        end
+    end
+
+    btnKills:SetScript("OnClick", function()
+        f.classementMode = "kills"
+        UpdateClassementToggle()
+        LastHit.RefreshUI()
+    end)
+    btnKS:SetScript("OnClick", function()
+        f.classementMode = "ks"
+        UpdateClassementToggle()
+        LastHit.RefreshUI()
+    end)
+    UpdateClassementToggle()
+
     local cScroll = CreateFrame("ScrollFrame", "LastHitClassementScroll", classementPanel, "UIPanelScrollFrameTemplate")
-    cScroll:SetPoint("TOPLEFT", 2, -2)
+    cScroll:SetPoint("TOPLEFT", 2, -20)
     cScroll:SetPoint("BOTTOMRIGHT", -22, 2)
     local cContent = CreateFrame("Frame", nil, cScroll)
     cContent:SetWidth(cScroll:GetWidth())
@@ -473,6 +532,25 @@ local function CreateMainFrame()
     hScroll:SetScrollChild(hContent)
     f.historiqueContent = hContent
     f.historiqueScroll = hScroll
+
+    -------------------------------------------------------------------
+    -- Stats panel
+    -------------------------------------------------------------------
+    local statsPanel = CreateFrame("Frame", nil, f)
+    statsPanel:SetPoint("TOPLEFT", 2, contentTop)
+    statsPanel:SetPoint("BOTTOMRIGHT", -2, 2)
+    statsPanel:SetClipsChildren(true)
+    f.statsPanel = statsPanel
+
+    local sScroll = CreateFrame("ScrollFrame", "LastHitStatsScroll", statsPanel, "UIPanelScrollFrameTemplate")
+    sScroll:SetPoint("TOPLEFT", 2, -2)
+    sScroll:SetPoint("BOTTOMRIGHT", -22, 2)
+    local sContent = CreateFrame("Frame", nil, sScroll)
+    sContent:SetWidth(sScroll:GetWidth())
+    sContent:SetHeight(1)
+    sScroll:SetScrollChild(sContent)
+    f.statsContent = sContent
+    f.statsScroll = sScroll
 
     -------------------------------------------------------------------
     -- Debug panel
@@ -532,9 +610,11 @@ local function CreateMainFrame()
         currentTab = tab
         classementPanel:Hide()
         historiquePanel:Hide()
+        statsPanel:Hide()
         debugPanel:Hide()
         SetTabActive(tabClassement, false)
         SetTabActive(tabHistorique, false)
+        SetTabActive(tabStats, false)
         SetTabActive(tabDebug, false)
 
         if tab == "classement" then
@@ -543,6 +623,9 @@ local function CreateMainFrame()
         elseif tab == "historique" then
             historiquePanel:Show()
             SetTabActive(tabHistorique, true)
+        elseif tab == "stats" then
+            statsPanel:Show()
+            SetTabActive(tabStats, true)
         elseif tab == "debug" then
             debugPanel:Show()
             SetTabActive(tabDebug, true)
@@ -552,6 +635,7 @@ local function CreateMainFrame()
 
     tabClassement:SetScript("OnClick", function() SelectTab("classement") end)
     tabHistorique:SetScript("OnClick", function() SelectTab("historique") end)
+    tabStats:SetScript("OnClick", function() SelectTab("stats") end)
     tabDebug:SetScript("OnClick", function() SelectTab("debug") end)
 
     SelectTab("classement")
@@ -598,6 +682,7 @@ local function CreateMainFrame()
         -- Update scroll child widths to match new size
         if cContent then cContent:SetWidth(cScroll:GetWidth()) end
         if hContent then hContent:SetWidth(hScroll:GetWidth()) end
+        if sContent then sContent:SetWidth(sScroll:GetWidth()) end
         if dContent then dContent:SetWidth(dScroll:GetWidth()) end
     end)
 
@@ -668,55 +753,105 @@ local function PopulateClassement()
     local db = LastHitDB
     if not db or not db.stats then return end
 
-    local sorted = {}
-    for name, data in pairs(db.stats) do
-        table.insert(sorted, { name = name, kills = data.kills, lastVictim = data.lastVictim or "" })
-    end
-    table.sort(sorted, function(a, b) return a.kills > b.kills end)
-
-    local maxKills = sorted[1] and sorted[1].kills or 1
-    if maxKills < 1 then maxKills = 1 end
-
+    local mode = mainFrame.classementMode or "kills"
     local contentWidth = mainFrame.classementScroll:GetWidth()
-    content:SetSize(contentWidth, math.max(1, #sorted * (BAR_HEIGHT + BAR_SPACING)))
 
-    for i, entry in ipairs(sorted) do
-        local bar = AcquireBar(content, i)
-        local r, g, b = GetClassColor(entry.name)
+    if mode == "ks" then
+        -- KS mode: count kills where killer did <= 35% of group damage
+        local playerKS = {}
+        if db.history then
+            for _, entry in ipairs(db.history) do
+                if entry.killer and entry.groupDmg then
+                    local killerDmg = entry.groupDmg[entry.killer] or 0
+                    local totalDmg = 0
+                    for _, dmg in pairs(entry.groupDmg) do
+                        totalDmg = totalDmg + dmg
+                    end
+                    if totalDmg > 0 and (killerDmg / totalDmg) <= KS_THRESHOLD then
+                        playerKS[entry.killer] = (playerKS[entry.killer] or 0) + 1
+                    end
+                end
+            end
+        end
 
-        -- Fill width proportional to kills
-        local pct = entry.kills / maxKills
-        local fillWidth = math.max(2, (contentWidth - 2) * pct)
-        bar.fill:SetWidth(fillWidth)
-        bar.fill:SetVertexColor(r, g, b, 0.75)
+        local sorted = {}
+        for name, count in pairs(playerKS) do
+            table.insert(sorted, { name = name, value = count })
+        end
+        table.sort(sorted, function(a, b) return a.value > b.value end)
 
-        bar.rank:SetText(tostring(i) .. ".")
-        bar.rank:SetTextColor(0.5, 0.5, 0.5)
+        local maxVal = sorted[1] and sorted[1].value or 1
+        if maxVal < 1 then maxVal = 1 end
+        content:SetSize(contentWidth, math.max(1, #sorted * (BAR_HEIGHT + BAR_SPACING)))
 
-        bar.nameText:SetText(entry.name)
-        bar.nameText:SetTextColor(1, 1, 1)
-        bar.nameText:SetWidth(contentWidth - 140)
-
-        bar.rightText:SetText(tostring(entry.kills))
-        bar.rightText:SetTextColor(1, 1, 1)
-
-        if entry.lastVictim ~= "" then
-            bar.subText:SetText(entry.lastVictim)
-            bar.subText:Show()
-        else
+        for i, entry in ipairs(sorted) do
+            local bar = AcquireBar(content, i)
+            local r, g, b = GetClassColor(entry.name)
+            local pct = entry.value / maxVal
+            bar.fill:SetWidth(math.max(2, (contentWidth - 2) * pct))
+            bar.fill:SetVertexColor(r, g, b, 0.75)
+            bar.rank:SetText(tostring(i) .. ".")
+            bar.rank:SetTextColor(0.5, 0.5, 0.5)
+            bar.nameText:SetText(entry.name)
+            bar.nameText:SetTextColor(1, 1, 1)
+            bar.nameText:SetWidth(contentWidth - 140)
+            bar.rightText:SetText(tostring(entry.value) .. " KS")
+            bar.rightText:SetTextColor(1, 0.4, 0.4)
             bar.subText:SetText("")
         end
-    end
 
-    if #sorted == 0 then
-        local bar = AcquireBar(content, 1)
-        bar.fill:SetWidth(1)
-        bar.fill:SetVertexColor(0, 0, 0, 0)
-        bar.rank:SetText("")
-        bar.nameText:SetText("Aucun kill enregistr\195\169")
-        bar.nameText:SetTextColor(0.4, 0.4, 0.4)
-        bar.rightText:SetText("")
-        bar.subText:SetText("")
+        if #sorted == 0 then
+            local bar = AcquireBar(content, 1)
+            bar.fill:SetWidth(1)
+            bar.fill:SetVertexColor(0, 0, 0, 0)
+            bar.rank:SetText("")
+            bar.nameText:SetText("Aucun KS d\195\169tect\195\169")
+            bar.nameText:SetTextColor(0.4, 0.4, 0.4)
+            bar.rightText:SetText("")
+            bar.subText:SetText("")
+        end
+    else
+        -- Kills mode (original)
+        local sorted = {}
+        for name, data in pairs(db.stats) do
+            table.insert(sorted, { name = name, kills = data.kills, lastVictim = data.lastVictim or "" })
+        end
+        table.sort(sorted, function(a, b) return a.kills > b.kills end)
+
+        local maxKills = sorted[1] and sorted[1].kills or 1
+        if maxKills < 1 then maxKills = 1 end
+        content:SetSize(contentWidth, math.max(1, #sorted * (BAR_HEIGHT + BAR_SPACING)))
+
+        for i, entry in ipairs(sorted) do
+            local bar = AcquireBar(content, i)
+            local r, g, b = GetClassColor(entry.name)
+            local pct = entry.kills / maxKills
+            bar.fill:SetWidth(math.max(2, (contentWidth - 2) * pct))
+            bar.fill:SetVertexColor(r, g, b, 0.75)
+            bar.rank:SetText(tostring(i) .. ".")
+            bar.rank:SetTextColor(0.5, 0.5, 0.5)
+            bar.nameText:SetText(entry.name)
+            bar.nameText:SetTextColor(1, 1, 1)
+            bar.nameText:SetWidth(contentWidth - 140)
+            bar.rightText:SetText(tostring(entry.kills))
+            bar.rightText:SetTextColor(1, 1, 1)
+            if entry.lastVictim ~= "" then
+                bar.subText:SetText(entry.lastVictim)
+            else
+                bar.subText:SetText("")
+            end
+        end
+
+        if #sorted == 0 then
+            local bar = AcquireBar(content, 1)
+            bar.fill:SetWidth(1)
+            bar.fill:SetVertexColor(0, 0, 0, 0)
+            bar.rank:SetText("")
+            bar.nameText:SetText("Aucun kill enregistr\195\169")
+            bar.nameText:SetTextColor(0.4, 0.4, 0.4)
+            bar.rightText:SetText("")
+            bar.subText:SetText("")
+        end
     end
 end
 
@@ -841,6 +976,211 @@ local function PopulateHistorique()
     end
 end
 
+local function PopulateStats()
+    if not mainFrame then return end
+    local content = mainFrame.statsContent
+    ResetBarPool(content)
+
+    local db = LastHitDB
+    if not db or not db.history or #db.history == 0 then
+        local contentWidth = mainFrame.statsScroll:GetWidth()
+        content:SetSize(contentWidth, 1)
+        local bar = AcquireBar(content, 1)
+        bar.fill:SetWidth(1)
+        bar.fill:SetVertexColor(0, 0, 0, 0)
+        bar.rank:SetText("")
+        bar.nameText:SetText("Pas assez de donn\195\169es")
+        bar.nameText:SetTextColor(0.4, 0.4, 0.4)
+        bar.rightText:SetText("")
+        bar.subText:SetText("")
+        return
+    end
+
+    -- Compute stats from history
+    local playerKS = {}       -- playerName -> number of KS
+    local playerKills = {}    -- playerName -> total kills with groupDmg data
+    local playerPctSum = {}   -- playerName -> sum of % for averaging
+    local playerSpells = {}   -- playerName -> { spellName -> count }
+
+    for _, entry in ipairs(db.history) do
+        local killer = entry.killer
+        if killer then
+            -- Track finishing spell
+            if entry.spell then
+                if not playerSpells[killer] then playerSpells[killer] = {} end
+                playerSpells[killer][entry.spell] = (playerSpells[killer][entry.spell] or 0) + 1
+            end
+
+            -- Compute % if groupDmg available
+            if entry.groupDmg then
+                local killerDmg = entry.groupDmg[killer] or 0
+                local totalDmg = 0
+                for _, dmg in pairs(entry.groupDmg) do
+                    totalDmg = totalDmg + dmg
+                end
+                if totalDmg > 0 then
+                    local pct = killerDmg / totalDmg
+                    playerKills[killer] = (playerKills[killer] or 0) + 1
+                    playerPctSum[killer] = (playerPctSum[killer] or 0) + pct
+                    if pct <= KS_THRESHOLD then
+                        playerKS[killer] = (playerKS[killer] or 0) + 1
+                    end
+                end
+            end
+        end
+    end
+
+    -- Build display sections
+    local contentWidth = mainFrame.statsScroll:GetWidth()
+    local rowIndex = 0
+
+    -- === Section 1: KS Ranking ===
+    rowIndex = rowIndex + 1
+    local headerBar = AcquireBar(content, rowIndex)
+    headerBar.fill:SetWidth(contentWidth - 2)
+    headerBar.fill:SetVertexColor(COLOR_TAB_ACTIVE[1], COLOR_TAB_ACTIVE[2], COLOR_TAB_ACTIVE[3], 0.15)
+    headerBar.rank:SetText("")
+    headerBar.nameText:SetText("Kill Steals (<= 35% dmg)")
+    headerBar.nameText:SetTextColor(COLOR_TAB_ACTIVE[1], COLOR_TAB_ACTIVE[2], COLOR_TAB_ACTIVE[3])
+    headerBar.nameText:SetWidth(contentWidth - 60)
+    headerBar.rightText:SetText("")
+    headerBar.subText:SetText("")
+
+    local ksSorted = {}
+    for name, count in pairs(playerKS) do
+        table.insert(ksSorted, { name = name, ks = count })
+    end
+    table.sort(ksSorted, function(a, b) return a.ks > b.ks end)
+
+    if #ksSorted > 0 then
+        local maxKS = ksSorted[1].ks
+        for i, entry in ipairs(ksSorted) do
+            rowIndex = rowIndex + 1
+            local bar = AcquireBar(content, rowIndex)
+            local r, g, b = GetClassColor(entry.name)
+            local pct = entry.ks / maxKS
+            bar.fill:SetWidth(math.max(2, (contentWidth - 2) * pct))
+            bar.fill:SetVertexColor(r, g, b, 0.75)
+            bar.rank:SetText(tostring(i) .. ".")
+            bar.rank:SetTextColor(0.5, 0.5, 0.5)
+            bar.nameText:SetText(entry.name)
+            bar.nameText:SetTextColor(1, 1, 1)
+            bar.nameText:SetWidth(contentWidth - 140)
+            bar.rightText:SetText(tostring(entry.ks) .. " KS")
+            bar.rightText:SetTextColor(1, 0.4, 0.4)
+            bar.subText:SetText("")
+        end
+    else
+        rowIndex = rowIndex + 1
+        local bar = AcquireBar(content, rowIndex)
+        bar.fill:SetWidth(1)
+        bar.fill:SetVertexColor(0, 0, 0, 0)
+        bar.rank:SetText("")
+        bar.nameText:SetText("Aucun KS d\195\169tect\195\169")
+        bar.nameText:SetTextColor(0.4, 0.4, 0.4)
+        bar.rightText:SetText("")
+        bar.subText:SetText("")
+    end
+
+    -- === Section 2: Spell signature (top finishing spell per player) ===
+    rowIndex = rowIndex + 1
+    local spellHeader = AcquireBar(content, rowIndex)
+    spellHeader.fill:SetWidth(contentWidth - 2)
+    spellHeader.fill:SetVertexColor(COLOR_TAB_ACTIVE[1], COLOR_TAB_ACTIVE[2], COLOR_TAB_ACTIVE[3], 0.15)
+    spellHeader.rank:SetText("")
+    spellHeader.nameText:SetText("Sort signature (most kills)")
+    spellHeader.nameText:SetTextColor(COLOR_TAB_ACTIVE[1], COLOR_TAB_ACTIVE[2], COLOR_TAB_ACTIVE[3])
+    spellHeader.nameText:SetWidth(contentWidth - 60)
+    spellHeader.rightText:SetText("")
+    spellHeader.subText:SetText("")
+
+    local spellSorted = {}
+    for name, spells in pairs(playerSpells) do
+        local topSpell, topCount = nil, 0
+        for spell, count in pairs(spells) do
+            if count > topCount then
+                topSpell = spell
+                topCount = count
+            end
+        end
+        if topSpell then
+            table.insert(spellSorted, { name = name, spell = topSpell, count = topCount })
+        end
+    end
+    table.sort(spellSorted, function(a, b) return a.count > b.count end)
+
+    for _, entry in ipairs(spellSorted) do
+        rowIndex = rowIndex + 1
+        local bar = AcquireBar(content, rowIndex)
+        local r, g, b = GetClassColor(entry.name)
+        bar.fill:SetWidth(1)
+        bar.fill:SetVertexColor(0, 0, 0, 0)
+        bar.rank:SetText("")
+        bar.nameText:SetText(entry.name)
+        bar.nameText:SetTextColor(r, g, b)
+        bar.nameText:SetWidth(contentWidth - 140)
+        bar.rightText:SetText(entry.spell .. " (" .. entry.count .. ")")
+        bar.rightText:SetTextColor(0.7, 0.7, 0.7)
+        bar.subText:SetText("")
+    end
+
+    -- === Section 3: Average % damage on your kills ===
+    rowIndex = rowIndex + 1
+    local avgHeader = AcquireBar(content, rowIndex)
+    avgHeader.fill:SetWidth(contentWidth - 2)
+    avgHeader.fill:SetVertexColor(COLOR_TAB_ACTIVE[1], COLOR_TAB_ACTIVE[2], COLOR_TAB_ACTIVE[3], 0.15)
+    avgHeader.rank:SetText("")
+    avgHeader.nameText:SetText("Moyenne % dmg sur tes kills")
+    avgHeader.nameText:SetTextColor(COLOR_TAB_ACTIVE[1], COLOR_TAB_ACTIVE[2], COLOR_TAB_ACTIVE[3])
+    avgHeader.nameText:SetWidth(contentWidth - 60)
+    avgHeader.rightText:SetText("")
+    avgHeader.subText:SetText("")
+
+    local avgSorted = {}
+    for name, killCount in pairs(playerKills) do
+        local avgPct = (playerPctSum[name] or 0) / killCount * 100
+        table.insert(avgSorted, { name = name, avg = avgPct, kills = killCount })
+    end
+    table.sort(avgSorted, function(a, b) return a.avg > b.avg end)
+
+    if #avgSorted > 0 then
+        for _, entry in ipairs(avgSorted) do
+            rowIndex = rowIndex + 1
+            local bar = AcquireBar(content, rowIndex)
+            local r, g, b = GetClassColor(entry.name)
+            local pctWidth = entry.avg / 100
+            bar.fill:SetWidth(math.max(2, (contentWidth - 2) * pctWidth))
+            bar.fill:SetVertexColor(r, g, b, 0.75)
+            bar.rank:SetText("")
+            bar.nameText:SetText(entry.name)
+            bar.nameText:SetTextColor(1, 1, 1)
+            bar.nameText:SetWidth(contentWidth - 140)
+            local avgStr = string.format("%.0f%%", entry.avg)
+            bar.rightText:SetText(avgStr .. " (" .. entry.kills .. " kills)")
+            if entry.avg >= 60 then
+                bar.rightText:SetTextColor(0.3, 1, 0.3)
+            elseif entry.avg >= 40 then
+                bar.rightText:SetTextColor(1, 0.9, 0.5)
+            else
+                bar.rightText:SetTextColor(1, 0.4, 0.4)
+            end
+            bar.subText:SetText("")
+        end
+    else
+        rowIndex = rowIndex + 1
+        local bar = AcquireBar(content, rowIndex)
+        bar.fill:SetWidth(1)
+        bar.fill:SetVertexColor(0, 0, 0, 0)
+        bar.rank:SetText("")
+        bar.nameText:SetText("Pas de donn\195\169es de groupe")
+        bar.nameText:SetTextColor(0.4, 0.4, 0.4)
+        bar.rightText:SetText("")
+        bar.subText:SetText("")
+    end
+
+    content:SetSize(contentWidth, math.max(1, rowIndex * (BAR_HEIGHT + BAR_SPACING)))
+end
+
 local function PopulateDebug()
     if not mainFrame then return end
     local content = mainFrame.debugContent
@@ -930,6 +1270,8 @@ function LastHit.RefreshUI()
         PopulateClassement()
     elseif currentTab == "historique" then
         PopulateHistorique()
+    elseif currentTab == "stats" then
+        PopulateStats()
     elseif currentTab == "debug" then
         PopulateDebug()
     end
